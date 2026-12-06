@@ -1,24 +1,41 @@
+const fs = require('fs');
+const path = require('path');
 const reportService = require('../services/reportService');
 
-const VALID_STATUS = ['diterima', 'diproses', 'selesai', 'ditolak'];
+const VALID_STATUS = [
+  'Laporan Diterima',
+  'Sedang Diverifikasi',
+  'Dalam Tindak Lanjut',
+  'Selesai',
+  'Ditolak',
+];
 
 const sendError = (res, code, message) =>
   res.status(code).json({ success: false, message });
 
 const isValidId = (id) => /^\d+$/.test(String(id));
+const isValidNik = (nik) => /^[0-9]{16}$/.test(String(nik || '').trim());
+
+function cleanupUploadedFile(file) {
+  if (!file?.path) return;
+  fs.unlink(file.path, (err) => {
+    if (err && err.code !== 'ENOENT') {
+      console.error('Gagal menghapus file upload:', err.message);
+    }
+  });
+}
 
 const getReports = async (req, res) => {
   try {
-    // Bisa mendeteksi parameter query seperti ?search=infrastruktur atau ?ticket_number=...
-    const { search, ticket_number } = req.query;
-    const keyword = search || ticket_number;
-    
+    const { search, ticket_code } = req.query;
+    const keyword = search || ticket_code;
+
     const data = await reportService.getAll(keyword);
 
-    res.status(200).json({ 
-      success: true, 
-      message: 'Data laporan berhasil diambil', 
-      data 
+    res.status(200).json({
+      success: true,
+      message: 'Data laporan berhasil diambil',
+      data,
     });
   } catch (err) {
     console.error(err);
@@ -30,22 +47,43 @@ const getReportById = async (req, res) => {
   try {
     const { id } = req.params;
 
-    // Validasi apakah ID berupa angka
     if (!isValidId(id)) {
       return sendError(res, 400, 'ID laporan tidak valid');
     }
 
-    // Panggil service atau query database untuk mencari berdasarkan ID
-    const data = await reportService.getById(id); // Pastikan function getById sudah ada di reportService
+    const data = await reportService.getById(id);
 
     if (!data) {
       return sendError(res, 404, 'Laporan dengan ID tersebut tidak ditemukan');
     }
 
-    res.status(200).json({ 
-      success: true, 
-      message: 'Detail laporan berhasil ditemukan', 
-      data 
+    res.status(200).json({
+      success: true,
+      message: 'Detail laporan berhasil ditemukan',
+      data,
+    });
+  } catch (err) {
+    console.error(err);
+    sendError(res, 500, 'Terjadi kesalahan pada server');
+  }
+};
+
+const getReportByCode = async (req, res) => {
+  try {
+    const code = String(req.params.code || '').trim();
+    if (!code) {
+      return sendError(res, 400, 'Kode tiket wajib diisi');
+    }
+
+    const data = await reportService.getByCode(code);
+    if (!data) {
+      return sendError(res, 404, 'Nomor tiket tidak ditemukan');
+    }
+
+    res.status(200).json({
+      success: true,
+      message: 'Status laporan berhasil ditemukan',
+      data,
     });
   } catch (err) {
     console.error(err);
@@ -55,21 +93,66 @@ const getReportById = async (req, res) => {
 
 const createReport = async (req, res) => {
   try {
-    const { user_id, category, title, description } = req.body;
+    const body = req.body || {};
+    const {
+      nik,
+      nama_lengkap,
+      reporter_name,
+      category,
+      location,
+      title,
+      description,
+      whatsapp,
+    } = body;
 
-    if (!isValidId(user_id) || !category?.trim() || !title?.trim() || !description?.trim()) {
-      return sendError(res, 400, 'user_id, category, title, dan description wajib diisi');
+    const cleanNik = String(nik || '').replace(/\D/g, '').trim();
+    const fullName = String(nama_lengkap || reporter_name || '').trim();
+
+    if (
+      !isValidNik(cleanNik) ||
+      !fullName ||
+      !category?.trim() ||
+      !location?.trim() ||
+      !title?.trim() ||
+      !description?.trim()
+    ) {
+      cleanupUploadedFile(req.file);
+      return sendError(
+        res,
+        400,
+        'NIK (16 digit), nama lengkap, kategori, lokasi, judul, dan deskripsi wajib diisi'
+      );
     }
 
-    const data = await reportService.create(req.body);
-    if (!data) return sendError(res, 404, 'User tidak ditemukan');
+    const photoUrl = req.file ? `/uploads/reports/${req.file.filename}` : null;
+
+    const result = await reportService.create({
+      nik: cleanNik,
+      nama_lengkap: fullName,
+      category: category.trim(),
+      location: location.trim(),
+      title: title.trim(),
+      description: description.trim(),
+      whatsapp: whatsapp ? String(whatsapp).trim() : null,
+      photos: photoUrl,
+    });
+
+    if (result?.error === 'PENDUDUK_NOT_FOUND') {
+      cleanupUploadedFile(req.file);
+      return sendError(
+        res,
+        404,
+        'Data NIK dan Nama Lengkap tidak cocok atau belum terdaftar di database penduduk desa.'
+      );
+    }
 
     res.status(201).json({
       success: true,
-      message: `Laporan berhasil dikirim. Simpan nomor tiket Anda: ${data.ticket_number}`,
-      data,
+      message: `Laporan berhasil dikirim. Simpan nomor tiket Anda: ${result.data.ticket_code}`,
+      data: result.data,
     });
   } catch (err) {
+    cleanupUploadedFile(req.file);
     console.error(err);
     sendError(res, 500, 'Terjadi kesalahan pada server');
   }
@@ -78,19 +161,28 @@ const createReport = async (req, res) => {
 const updateReport = async (req, res) => {
   try {
     const { id } = req.params;
-    const { admin_id, response_text, new_status } = req.body;
+    const { response_text, new_status } = req.body || {};
+    const adminId = req.user?.sub || req.body?.admin_id;
 
     if (!isValidId(id)) return sendError(res, 400, 'ID laporan tidak valid');
-    if (!isValidId(admin_id) || !response_text?.trim()) {
+    if (!isValidId(adminId) || !response_text?.trim()) {
       return sendError(res, 400, 'admin_id dan response_text wajib diisi');
     }
     if (new_status && !VALID_STATUS.includes(new_status)) {
       return sendError(res, 400, `new_status harus salah satu dari: ${VALID_STATUS.join(', ')}`);
     }
 
-    const result = await reportService.respond(id, req.body);
+    const payload = {
+      ...(req.body || {}),
+      admin_id: adminId,
+      response_text: response_text.trim(),
+    };
+
+    const result = await reportService.respond(id, payload);
     if (result.error === 'REPORT_NOT_FOUND') return sendError(res, 404, 'Laporan tidak ditemukan');
-    if (result.error === 'NOT_ADMIN') return sendError(res, 403, 'Hanya admin yang dapat menanggapi laporan');
+    if (result.error === 'NOT_ADMIN') {
+      return sendError(res, 403, 'Hanya perangkat desa/admin yang dapat menanggapi laporan');
+    }
 
     res.status(200).json({ success: true, message: 'Tanggapan berhasil disimpan', data: result.data });
   } catch (err) {
@@ -114,4 +206,12 @@ const deleteReport = async (req, res) => {
   }
 };
 
-module.exports = { getReports, getReportById, createReport, updateReport, deleteReport };
+module.exports = {
+  getReports,
+  getReportById,
+  getReportByCode,
+  createReport,
+  updateReport,
+  updateReportStatus: updateReport,
+  deleteReport,
+};

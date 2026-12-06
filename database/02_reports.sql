@@ -1,16 +1,24 @@
 CREATE SEQUENCE IF NOT EXISTS report_ticket_seq START 1;
 
 CREATE TABLE IF NOT EXISTS reports (
-    id             SERIAL PRIMARY KEY,
-    user_id        INTEGER      NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    ticket_number  VARCHAR(20)  NOT NULL UNIQUE,
-    category       VARCHAR(50)  NOT NULL,
-    title          VARCHAR(150) NOT NULL,
-    description    TEXT         NOT NULL,
-    location       VARCHAR(255),
-    status         VARCHAR(20)  NOT NULL DEFAULT 'diterima',
-    created_at     TIMESTAMP    NOT NULL DEFAULT NOW(),
-    CONSTRAINT reports_status_check
-        CHECK (status IN ('diterima', 'diproses', 'selesai', 'ditolak'))
+  id SERIAL PRIMARY KEY,
+  ticket_code VARCHAR(30) UNIQUE NOT NULL,
+  penduduk_id INT NOT NULL REFERENCES penduduk(id) ON DELETE RESTRICT,
+  category VARCHAR(100) NOT NULL,
+  location VARCHAR(200) NOT NULL,
+  title VARCHAR(200) NOT NULL,
+  description TEXT NOT NULL,
+  status VARCHAR(40) NOT NULL DEFAULT 'Laporan Diterima'
+    CHECK (status IN (
+      'Laporan Diterima',
+      'Sedang Diverifikasi',
+      'Dalam Tindak Lanjut',
+      'Selesai',
+      'Ditolak'
+    )),
+  note TEXT NOT NULL DEFAULT 'Laporan aspirasi Anda telah diterima dan menunggu verifikasi perangkat desa.',
+  handled_by INT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS idx_reports_user_id ON reports(user_id);
+CREATE INDEX IF NOT EXISTS idx_reports_penduduk_id ON reports(penduduk_id);
