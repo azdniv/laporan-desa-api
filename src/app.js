@@ -18,23 +18,21 @@ const allowedOrigins = [
   .map(normalizeOrigin)
   .filter(Boolean);
 
-app.use(
-  cors({
-    origin(origin, callback) {
-      const cleanOrigin = normalizeOrigin(origin || '');
-      const isVercelDomain = /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(cleanOrigin);
+const corsOptions = {
+  origin(origin, callback) {
+    const cleanOrigin = normalizeOrigin(origin || '');
+    const isVercelDomain = /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(cleanOrigin);
 
-      if (!cleanOrigin || allowedOrigins.includes(cleanOrigin) || isVercelDomain) {
-        return callback(null, true);
-      }
+    if (!cleanOrigin || allowedOrigins.includes(cleanOrigin) || isVercelDomain) {
+      return callback(null, true);
+    }
 
-      return callback(null, false);
-    },
-    credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
-  })
-);
+    return callback(null, false);
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+};
 
 app.use(cors(corsOptions));
 app.use(express.json());
