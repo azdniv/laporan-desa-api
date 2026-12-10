@@ -1,5 +1,3 @@
-const fs = require('fs');
-const path = require('path');
 const pool = require('../config/db');
 
 const ALLOWED_RESPONDER_ROLES = ['admin', 'kades', 'operator'];
@@ -11,32 +9,6 @@ function maskName(fullName = '') {
     return parts[0].length <= 2 ? `${parts[0][0]}*` : `${parts[0].slice(0, 2)}***`;
   }
   return `${parts[0]} ${parts[parts.length - 1][0].toUpperCase()}.`;
-}
-
-function generateTicketCode() {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  const rand = Math.floor(1000 + Math.random() * 9000);
-  return `SD-${y}${m}${d}-${rand}`;
-}
-
-function removeUploadedFile(photoUrl) {
-  if (!photoUrl || typeof photoUrl !== 'string') return;
-  if (!photoUrl.startsWith('/uploads/')) return;
-
-  const relativePath = photoUrl.replace(/^\/+/, '');
-  const fullPath = path.resolve(process.cwd(), relativePath);
-  const uploadsRoot = path.resolve(process.cwd(), 'uploads');
-
-  if (!fullPath.startsWith(uploadsRoot + path.sep)) return;
-
-  fs.unlink(fullPath, (err) => {
-    if (err && err.code !== 'ENOENT') {
-      console.error('Gagal menghapus file lampiran:', err.message);
-    }
-  });
 }
 
 const BASE_SELECT = `
@@ -115,7 +87,6 @@ const create = async ({
   );
 
   if (pendudukRes.rows.length === 0) {
-    removeUploadedFile(photos);
     return { error: 'PENDUDUK_NOT_FOUND' };
   }
 
@@ -123,29 +94,24 @@ const create = async ({
   const randomPart = Math.floor(1000 + Math.random() * 9000);
   const ticketCode = `LD-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${randomPart}`;
 
-  try {
-    const result = await pool.query(
-      `INSERT INTO reports (penduduk_id, ticket_code, category, title, description, location, photos, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, 'Laporan Diterima')
-       RETURNING *`,
-      [penduduk.id, ticketCode, category, title, description, location, photos]
-    );
+  const result = await pool.query(
+    `INSERT INTO reports (penduduk_id, ticket_code, category, title, description, location, photos, status)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, 'Laporan Diterima')
+     RETURNING *`,
+    [penduduk.id, ticketCode, category, title, description, location, photos]
+  );
 
-    return {
-      data: {
-        ...result.rows[0],
-        email: penduduk.email || null,
-        whatsapp: whatsapp || null,
-        reporter_name: maskName(penduduk.nama_lengkap),
-        rt: penduduk.rt,
-        rw: penduduk.rw,
-        response_text: null,
-      },
-    };
-  } catch (err) {
-    removeUploadedFile(photos);
-    throw err;
-  }
+  return {
+    data: {
+      ...result.rows[0],
+      email: penduduk.email || null,
+      whatsapp: whatsapp || null,
+      reporter_name: maskName(penduduk.nama_lengkap),
+      rt: penduduk.rt,
+      rw: penduduk.rw,
+      response_text: null,
+    },
+  };
 };
 
 const respond = async (reportId, { admin_id, response_text, new_status }) => {
@@ -209,13 +175,7 @@ const remove = async (id) => {
     'DELETE FROM reports WHERE id = $1 RETURNING *',
     [id]
   );
-  const deletedRow = result.rows[0];
-
-  if (deletedRow?.photos) {
-    removeUploadedFile(deletedRow.photos);
-  }
-
-  return deletedRow;
+  return result.rows[0];
 };
 
 module.exports = { getAll, getById, getByCode, create, respond, remove };
