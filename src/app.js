@@ -7,21 +7,32 @@ const authRoutes = require('./routes/authRoutes');
 const app = express();
 const path = require('path');
 
+const normalizeOrigin = (url = '') => url.trim().replace(/\/+$/, '');
+
 const allowedOrigins = [
   'http://localhost:5173',
   process.env.FRONTEND_URL,
-].filter(Boolean);
+]
+  .map(normalizeOrigin)
+  .filter(Boolean);
 
-app.use(
-  cors({
-    origin(origin, callback) {
-      if (!origin || allowedOrigins.includes(origin)) {
-        return callback(null, true);
-      }
-      return callback(new Error('Origin tidak diizinkan oleh CORS'));
-    },
-  })
-);
+const corsOptions = {
+  origin(origin, callback) {
+    const cleanOrigin = normalizeOrigin(origin || '');
+    const isVercelPreview = /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(cleanOrigin);
+
+    if (!cleanOrigin || allowedOrigins.includes(cleanOrigin) || isVercelPreview) {
+      return callback(null, true);
+    }
+    return callback(new Error('Origin tidak diizinkan oleh CORS'));
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+};
+
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 app.use(express.json());
 
 app.get('/', (req, res) => {
@@ -32,6 +43,7 @@ app.use('/reports', reportRoutes);
 app.use('/penduduk', pendudukRoutes);
 app.use('/auth', authRoutes);
 app.use('/uploads', express.static(path.join(process.cwd(), 'uploads')));
+
 app.use((req, res) => {
   res.status(404).json({ success: false, message: 'Endpoint tidak ditemukan' });
 });
