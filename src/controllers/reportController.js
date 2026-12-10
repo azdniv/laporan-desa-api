@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const reportService = require('../services/reportService');
+const { sendTicketEmail } = require('../services/emailService');
 
 const VALID_STATUS = [
   'Laporan Diterima',
@@ -146,10 +147,27 @@ const createReport = async (req, res) => {
       );
     }
 
+    const created = result?.data || {};
+    const recipientEmail = String(created.email || '').trim();
+
+    if (recipientEmail) {
+      try {
+        await sendTicketEmail({
+          to: recipientEmail,
+          ticketCode: created.ticket_code,
+          title: created.title || title.trim(),
+          reporterName:
+            created.reporter_name || created.nama_lengkap || fullName,
+        });
+      } catch (emailErr) {
+        console.error('Gagal mengirim email notifikasi tiket:', emailErr.message);
+      }
+    }
+
     res.status(201).json({
       success: true,
-      message: `Laporan berhasil dikirim. Simpan nomor tiket Anda: ${result.data.ticket_code}`,
-      data: result.data,
+      message: `Laporan berhasil dikirim. Simpan nomor tiket Anda: ${created.ticket_code}`,
+      data: created,
     });
   } catch (err) {
     cleanupUploadedFile(req.file);
