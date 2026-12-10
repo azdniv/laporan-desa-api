@@ -19,7 +19,7 @@ router.post('/', uploadReportPhoto.single('photos'), createReport);
 router.get('/track/:code', getReportByCode);
 
 // ==========================================
-// RUTE TERLINDUNGI (Perangkat Desa - Wajib Token JWT)
+// RUTE TERLINDUNGI (Perangkat Desa - Wajib Token JWT
 // ==========================================
 router.get(
   '/',
