@@ -1,11 +1,13 @@
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
+const path = require('path');
+
 const reportRoutes = require('./routes/reportRoutes');
 const pendudukRoutes = require('./routes/pendudukRoutes');
 const authRoutes = require('./routes/authRoutes');
+
 const app = express();
-const path = require('path');
 
 const normalizeOrigin = (url = '') => url.trim().replace(/\/+$/, '');
 
@@ -19,11 +21,12 @@ const allowedOrigins = [
 const corsOptions = {
   origin(origin, callback) {
     const cleanOrigin = normalizeOrigin(origin || '');
-    const isVercelPreview = /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(cleanOrigin);
+    const isVercelDomain = /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(cleanOrigin);
 
-    if (!cleanOrigin || allowedOrigins.includes(cleanOrigin) || isVercelPreview) {
+    if (!cleanOrigin || allowedOrigins.includes(cleanOrigin) || isVercelDomain) {
       return callback(null, true);
     }
+
     return callback(new Error('Origin tidak diizinkan oleh CORS'));
   },
   credentials: true,
@@ -32,7 +35,6 @@ const corsOptions = {
 };
 
 app.use(cors(corsOptions));
-app.options('*', cors(corsOptions));
 app.use(express.json());
 
 app.get('/', (req, res) => {
