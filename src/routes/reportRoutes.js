@@ -15,7 +15,7 @@ const router = Router();
 // ==========================================
 // RUTE PUBLIK (Warga - Tanpa Login)
 // ==========================================
-router.post('/', uploadReportPhoto.single('photo'), createReport);
+router.post('/', uploadReportPhoto.single('photos'), createReport);
 router.get('/track/:code', getReportByCode);
 
 // ==========================================
