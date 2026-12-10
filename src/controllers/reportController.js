@@ -1,5 +1,4 @@
-const fs = require('fs');
-const path = require('path');
+const cloudinary = require('cloudinary').v2;
 const reportService = require('../services/reportService');
 const { sendTicketEmail } = require('../services/emailService');
 
@@ -11,18 +10,43 @@ const VALID_STATUS = [
   'Ditolak',
 ];
 
+cloudinary.config({
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET,
+  secure: true,
+});
+
 const sendError = (res, code, message) =>
   res.status(code).json({ success: false, message });
 
 const isValidId = (id) => /^\d+$/.test(String(id));
 const isValidNik = (nik) => /^[0-9]{16}$/.test(String(nik || '').trim());
 
-function cleanupUploadedFile(file) {
-  if (!file?.path) return;
-  fs.unlink(file.path, (err) => {
-    if (err && err.code !== 'ENOENT') {
-      console.error('Gagal menghapus file upload:', err.message);
+function uploadBufferToCloudinary(buffer, folder = 'sapadesa/reports') {
+  return new Promise((resolve, reject) => {
+    if (
+      !process.env.CLOUDINARY_CLOUD_NAME ||
+      !process.env.CLOUDINARY_API_KEY ||
+      !process.env.CLOUDINARY_API_SECRET
+    ) {
+      return reject(
+        new Error('Konfigurasi Cloudinary (CLOUD_NAME, API_KEY, API_SECRET) belum lengkap.')
+      );
     }
+
+    const uploadStream = cloudinary.uploader.upload_stream(
+      {
+        folder,
+        resource_type: 'image',
+      },
+      (error, result) => {
+        if (error) return reject(error);
+        resolve(result?.secure_url || result?.url || null);
+      }
+    );
+
+    uploadStream.end(buffer);
   });
 }
 
@@ -117,7 +141,6 @@ const createReport = async (req, res) => {
       !title?.trim() ||
       !description?.trim()
     ) {
-      cleanupUploadedFile(req.file);
       return sendError(
         res,
         400,
@@ -125,7 +148,10 @@ const createReport = async (req, res) => {
       );
     }
 
-    const photoUrl = req.file ? `/uploads/reports/${req.file.filename}` : null;
+    let photoUrl = null;
+    if (req.file?.buffer) {
+      photoUrl = await uploadBufferToCloudinary(req.file.buffer);
+    }
 
     const result = await reportService.create({
       nik: cleanNik,
@@ -139,7 +165,6 @@ const createReport = async (req, res) => {
     });
 
     if (result?.error === 'PENDUDUK_NOT_FOUND') {
-      cleanupUploadedFile(req.file);
       return sendError(
         res,
         404,
@@ -170,9 +195,8 @@ const createReport = async (req, res) => {
       data: created,
     });
   } catch (err) {
-    cleanupUploadedFile(req.file);
     console.error(err);
-    sendError(res, 500, 'Terjadi kesalahan pada server');
+    sendError(res, 500, err.message || 'Terjadi kesalahan pada server');
   }
 };
 
@@ -187,7 +211,11 @@ const updateReport = async (req, res) => {
       return sendError(res, 400, 'admin_id dan response_text wajib diisi');
     }
     if (new_status && !VALID_STATUS.includes(new_status)) {
-      return sendError(res, 400, `new_status harus salah satu dari: ${VALID_STATUS.join(', ')}`);
+      return sendError(
+        res,
+        400,
+        `new_status harus salah satu dari: ${VALID_STATUS.join(', ')}`
+      );
     }
 
     const payload = {
@@ -197,12 +225,22 @@ const updateReport = async (req, res) => {
     };
 
     const result = await reportService.respond(id, payload);
-    if (result.error === 'REPORT_NOT_FOUND') return sendError(res, 404, 'Laporan tidak ditemukan');
+    if (result.error === 'REPORT_NOT_FOUND') {
+      return sendError(res, 404, 'Laporan tidak ditemukan');
+    }
     if (result.error === 'NOT_ADMIN') {
-      return sendError(res, 403, 'Hanya perangkat desa/admin yang dapat menanggapi laporan');
+      return sendError(
+        res,
+        403,
+        'Hanya perangkat desa/admin yang dapat menanggapi laporan'
+      );
     }
 
-    res.status(200).json({ success: true, message: 'Tanggapan berhasil disimpan', data: result.data });
+    res.status(200).json({
+      success: true,
+      message: 'Tanggapan berhasil disimpan',
+      data: result.data,
+    });
   } catch (err) {
     console.error(err);
     sendError(res, 500, 'Terjadi kesalahan pada server');
@@ -217,7 +255,11 @@ const deleteReport = async (req, res) => {
     const data = await reportService.remove(id);
     if (!data) return sendError(res, 404, 'Laporan tidak ditemukan');
 
-    res.status(200).json({ success: true, message: 'Laporan berhasil dihapus', data });
+    res.status(200).json({
+      success: true,
+      message: 'Laporan berhasil dihapus',
+      data,
+    });
   } catch (err) {
     console.error(err);
     sendError(res, 500, 'Terjadi kesalahan pada server');
