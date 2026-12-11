@@ -23,7 +23,7 @@ const sendError = (res, code, message) =>
 const isValidId = (id) => /^\d+$/.test(String(id));
 const isValidNik = (nik) => /^[0-9]{16}$/.test(String(nik || '').trim());
 
-function uploadBufferToCloudinary(buffer, folder = 'sapadesa/reports') {
+function uploadBufferToCloudinary(buffer, folder = 'uploads/reports') {
   return new Promise((resolve, reject) => {
     if (
       !process.env.CLOUDINARY_CLOUD_NAME ||
